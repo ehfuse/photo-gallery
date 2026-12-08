@@ -1,0 +1,81 @@
+# @ehfuse/photo-gallery
+
+A lightweight React photo gallery modal: a large image, prev / next buttons, a thumbnail strip, keyboard and swipe support. No dependencies besides React.
+
+- Large image with a loading spinner and fade-in
+- `<` `>` buttons, optional looping
+- Thumbnail strip that keeps the current photo centred
+- Keyboard: `←` `→` `Home` `End` `Esc`, focus stays inside the dialog
+- Swipe / drag to change photos (touch, pen, mouse)
+- Locks page scroll while open and returns focus when closed
+- Preloads the next and previous photos
+- Themeable with CSS variables; English and Korean labels included
+
+## Install
+
+```bash
+npm install @ehfuse/photo-gallery
+```
+
+React 17 or later.
+
+## Usage
+
+```tsx
+import { useState } from "react";
+import { PhotoGallery, type GalleryImage } from "@ehfuse/photo-gallery";
+
+const photos: GalleryImage[] = [
+    { src: "/photos/garden-1920.webp", thumbnail: "/photos/garden-480.webp", caption: "Garden" },
+    { src: "/photos/path-1920.webp", thumbnail: "/photos/path-480.webp", caption: "Path" },
+];
+
+export function Gallery() {
+    const [index, setIndex] = useState<number | null>(null);
+    return (
+        <>
+            {photos.map((p, i) => (
+                <button key={p.src} onClick={() => setIndex(i)}>
+                    <img src={p.thumbnail} alt={p.caption} />
+                </button>
+            ))}
+            <PhotoGallery images={photos} open={index !== null} index={index ?? 0} onClose={() => setIndex(null)} />
+        </>
+    );
+}
+```
+
+## Props
+
+| Prop | Type | Default | |
+| --- | --- | --- | --- |
+| `images` | `GalleryImage[]` | required | `{ src, srcSet?, thumbnail?, alt?, caption? }` |
+| `open` | `boolean` | required | Show or hide the gallery |
+| `index` | `number` | `0` | Photo shown when the gallery opens |
+| `onClose` | `() => void` | required | Close button, `Esc`, or a click on the dark area |
+| `onIndexChange` | `(index) => void` | | Called when the photo changes |
+| `loop` | `boolean` | `true` | Wrap from the last photo to the first |
+| `thumbnails` | `boolean` | `true` | Show the thumbnail strip (hidden for a single photo) |
+| `counter` | `boolean` | `true` | Show `3 / 6` |
+| `closeOnBackdropClick` | `boolean` | `true` | Close on a click around the photo |
+| `labels` | `Partial<PhotoGalleryLabels>` | English | `PHOTO_GALLERY_LABELS_KO` is exported |
+| `injectStyles` | `boolean` | `true` | Set `false` to use your own CSS (`GALLERY_CSS` is exported as a starting point) |
+| `className`, `style` | | | Applied to the dialog root |
+| `zIndex` | `number` | `1300` | |
+
+## Theming
+
+Set CSS variables on the root through `style` or `className`:
+
+```tsx
+<PhotoGallery
+    style={{ "--ehpg-accent": "#b8913f", "--ehpg-font": "Pretendard, sans-serif" } as React.CSSProperties}
+    {...props}
+/>
+```
+
+`--ehpg-bg` · `--ehpg-fg` · `--ehpg-accent` · `--ehpg-button-bg` · `--ehpg-button-bg-hover` · `--ehpg-thumb-w` · `--ehpg-thumb-h` · `--ehpg-radius` · `--ehpg-font`
+
+## License
+
+MIT

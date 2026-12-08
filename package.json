@@ -1,0 +1,53 @@
+{
+    "name": "@ehfuse/photo-gallery",
+    "version": "0.1.0",
+    "description": "Lightweight React photo gallery modal — large image, prev/next, thumbnail strip, keyboard and swipe. No dependencies.",
+    "main": "dist/index.js",
+    "module": "dist/esm/index.js",
+    "types": "dist/index.d.ts",
+    "exports": {
+        ".": {
+            "types": "./dist/index.d.ts",
+            "import": "./dist/esm/index.js",
+            "require": "./dist/index.js"
+        }
+    },
+    "files": [
+        "dist",
+        "src"
+    ],
+    "sideEffects": false,
+    "scripts": {
+        "build": "rm -rf dist && tsc --module commonjs --moduleResolution node10 --outDir dist && tsc --outDir dist/esm --declaration false --declarationMap false",
+        "prepublishOnly": "npm run build"
+    },
+    "keywords": [
+        "react",
+        "gallery",
+        "photo-gallery",
+        "lightbox",
+        "image-viewer",
+        "modal",
+        "carousel",
+        "thumbnails",
+        "swipe",
+        "typescript"
+    ],
+    "author": "KIM YOUNG JIN <ehfuse@gmail.com>",
+    "license": "MIT",
+    "repository": {
+        "type": "git",
+        "url": "https://github.com/ehfuse/photo-gallery.git"
+    },
+    "peerDependencies": {
+        "react": ">=17.0.0",
+        "react-dom": ">=17.0.0"
+    },
+    "devDependencies": {
+        "@types/react": "^19.0.0",
+        "@types/react-dom": "^19.0.0",
+        "react": "^19.0.0",
+        "react-dom": "^19.0.0",
+        "typescript": "^5.6.0"
+    }
+}

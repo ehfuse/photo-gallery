@@ -1,0 +1,358 @@
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from "react";
+import { createPortal } from "react-dom";
+import { GALLERY_CSS } from "./styles";
+
+export interface GalleryImage {
+    /** Full-size image URL */
+    src: string;
+    /** Optional responsive sources for the large image */
+    srcSet?: string;
+    /** Smaller image for the thumbnail strip (falls back to `src`) */
+    thumbnail?: string;
+    /** Alternative text (falls back to `caption`) */
+    alt?: string;
+    /** Caption shown under the large image */
+    caption?: string;
+}
+
+export interface PhotoGalleryLabels {
+    dialog: string;
+    close: string;
+    prev: string;
+    next: string;
+    /** Thumbnail button label, `{n}` = 1-based number, `{total}` = count */
+    thumbnail: string;
+}
+
+export interface PhotoGalleryProps {
+    images: GalleryImage[];
+    /** Whether the gallery is shown */
+    open: boolean;
+    /** Index shown when the gallery opens (and whenever this prop changes) */
+    index?: number;
+    onClose: () => void;
+    /** Called when the shown image changes */
+    onIndexChange?: (index: number) => void;
+    /** Wrap from last to first and back. Default true */
+    loop?: boolean;
+    /** Show the thumbnail strip. Default true (hidden automatically for a single image) */
+    thumbnails?: boolean;
+    /** Show "3 / 6". Default true */
+    counter?: boolean;
+    /** Close when the dark area around the image is clicked. Default true */
+    closeOnBackdropClick?: boolean;
+    /** Override texts (default English). `PHOTO_GALLERY_LABELS_KO` is exported for Korean */
+    labels?: Partial<PhotoGalleryLabels>;
+    /** Inject the default stylesheet. Default true — set false to ship your own CSS */
+    injectStyles?: boolean;
+    className?: string;
+    style?: CSSProperties;
+    zIndex?: number;
+}
+
+export const PHOTO_GALLERY_LABELS_EN: PhotoGalleryLabels = {
+    dialog: "Photo gallery",
+    close: "Close",
+    prev: "Previous photo",
+    next: "Next photo",
+    thumbnail: "Photo {n} of {total}",
+};
+
+export const PHOTO_GALLERY_LABELS_KO: PhotoGalleryLabels = {
+    dialog: "사진 갤러리",
+    close: "닫기",
+    prev: "이전 사진",
+    next: "다음 사진",
+    thumbnail: "{total}장 중 {n}번째 사진",
+};
+
+const SWIPE_RATIO = 0.18;
+const SWIPE_MIN = 50;
+const FOCUSABLE = 'button:not([disabled]), [href], [tabindex]:not([tabindex="-1"])';
+
+function useStyleSheet(enabled: boolean) {
+    useLayoutEffect(() => {
+        if (!enabled || typeof document === "undefined") return;
+        if (document.head.querySelector("style[data-ehpg]")) return;
+        const el = document.createElement("style");
+        el.setAttribute("data-ehpg", "");
+        el.textContent = GALLERY_CSS;
+        document.head.appendChild(el);
+    }, [enabled]);
+}
+
+const clampIndex = (i: number, len: number) => (len ? Math.min(Math.max(i, 0), len - 1) : 0);
+
+const Icon = ({ d }: { d: string }) => (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+        <path d={d} />
+    </svg>
+);
+
+export function PhotoGallery(props: PhotoGalleryProps) {
+    const { images, open, index = 0, onClose, onIndexChange, loop = true, thumbnails = true, counter = true, closeOnBackdropClick = true, injectStyles = true, className, style, zIndex = 1300 } = props;
+    const labels = { ...PHOTO_GALLERY_LABELS_EN, ...props.labels };
+    const total = images.length;
+
+    useStyleSheet(injectStyles);
+
+    const [current, setCurrent] = useState(() => clampIndex(index, total));
+    const [loaded, setLoaded] = useState(false);
+    const [drag, setDrag] = useState(0);
+    const [settling, setSettling] = useState(false);
+
+    const rootRef = useRef<HTMLDivElement>(null);
+    const stageRef = useRef<HTMLDivElement>(null);
+    const thumbsRef = useRef<HTMLDivElement>(null);
+    const pointer = useRef<{ id: number; x: number; y: number; moved: boolean } | null>(null);
+    const dragged = useRef(false);
+    const downOnBackdrop = useRef(false);
+    const onCloseRef = useRef(onClose);
+    onCloseRef.current = onClose;
+
+    // Sync with the requested index when opening or when the prop changes
+    useEffect(() => {
+        if (open) setCurrent(clampIndex(index, total));
+    }, [open, index, total]);
+
+    const go = useCallback(
+        (next: number) => {
+            if (!total) return;
+            let i = next;
+            if (loop) i = ((next % total) + total) % total;
+            else i = clampIndex(next, total);
+            setCurrent((prev) => {
+                if (prev !== i) onIndexChange?.(i);
+                return i;
+            });
+        },
+        [total, loop, onIndexChange],
+    );
+
+    const hasPrev = loop ? total > 1 : current > 0;
+    const hasNext = loop ? total > 1 : current < total - 1;
+
+    // New image → show spinner until it loads
+    const image = images[current];
+    useEffect(() => {
+        setLoaded(false);
+    }, [image?.src]);
+
+    // Preload neighbours
+    useEffect(() => {
+        if (!open || total < 2 || typeof Image === "undefined") return;
+        [current + 1, current - 1].forEach((n) => {
+            const img = images[((n % total) + total) % total];
+            if (img) {
+                const pre = new Image();
+                if (img.srcSet) pre.srcset = img.srcSet;
+                pre.src = img.src;
+            }
+        });
+    }, [open, current, images, total]);
+
+    // Body scroll lock + focus in / focus back
+    useEffect(() => {
+        if (!open || typeof document === "undefined") return;
+        const prevFocus = document.activeElement as HTMLElement | null;
+        const { overflow, paddingRight } = document.body.style;
+        const gap = window.innerWidth - document.documentElement.clientWidth;
+        document.body.style.overflow = "hidden";
+        if (gap > 0) document.body.style.paddingRight = `${gap}px`;
+        rootRef.current?.focus({ preventScroll: true });
+        return () => {
+            document.body.style.overflow = overflow;
+            document.body.style.paddingRight = paddingRight;
+            prevFocus?.focus?.({ preventScroll: true });
+        };
+    }, [open]);
+
+    // Keep the active thumbnail in view
+    useEffect(() => {
+        if (!open) return;
+        const strip = thumbsRef.current;
+        const el = strip?.children[current] as HTMLElement | undefined;
+        if (!strip || !el) return;
+        const left = el.offsetLeft - (strip.clientWidth - el.offsetWidth) / 2;
+        strip.scrollTo({ left, behavior: "smooth" });
+    }, [open, current]);
+
+    const onKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
+        switch (e.key) {
+            case "Escape":
+                e.preventDefault();
+                onCloseRef.current();
+                return;
+            case "ArrowLeft":
+                e.preventDefault();
+                if (hasPrev) go(current - 1);
+                return;
+            case "ArrowRight":
+                e.preventDefault();
+                if (hasNext) go(current + 1);
+                return;
+            case "Home":
+                e.preventDefault();
+                go(0);
+                return;
+            case "End":
+                e.preventDefault();
+                go(total - 1);
+                return;
+            case "Tab": {
+                const nodes = rootRef.current?.querySelectorAll<HTMLElement>(FOCUSABLE);
+                if (!nodes || !nodes.length) return;
+                const first = nodes[0];
+                const last = nodes[nodes.length - 1];
+                const active = document.activeElement;
+                if (e.shiftKey && (active === first || active === rootRef.current)) {
+                    e.preventDefault();
+                    last.focus();
+                } else if (!e.shiftKey && active === last) {
+                    e.preventDefault();
+                    first.focus();
+                }
+            }
+        }
+    };
+
+    // Swipe / drag on the stage
+    const onPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+        // a backdrop click must start on the backdrop (pressing a button and sliding off must not close)
+        const t = e.target as HTMLElement;
+        downOnBackdrop.current = t === e.currentTarget || t.classList.contains("ehpg-track");
+        if (e.button !== 0 || total < 2) return;
+        if ((e.target as HTMLElement).closest("button")) return;
+        pointer.current = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: false };
+        dragged.current = false;
+        setSettling(false);
+    };
+    const onPointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
+        const p = pointer.current;
+        if (!p || p.id !== e.pointerId) return;
+        const dx = e.clientX - p.x;
+        const dy = e.clientY - p.y;
+        if (!p.moved) {
+            if (Math.abs(dx) < 8 || Math.abs(dx) < Math.abs(dy)) return;
+            p.moved = true;
+            dragged.current = true;
+            e.currentTarget.setPointerCapture(e.pointerId);
+        }
+        // resist at the ends when not looping
+        const edge = (!hasPrev && dx > 0) || (!hasNext && dx < 0);
+        setDrag(edge ? dx / 3 : dx);
+    };
+    const endDrag = (e: ReactPointerEvent<HTMLDivElement>) => {
+        const p = pointer.current;
+        if (!p || p.id !== e.pointerId) return;
+        pointer.current = null;
+        if (!p.moved) return;
+        const width = stageRef.current?.clientWidth || window.innerWidth;
+        const dx = e.clientX - p.x;
+        const limit = Math.max(SWIPE_MIN, width * SWIPE_RATIO);
+        setSettling(true);
+        setDrag(0);
+        if (dx <= -limit && hasNext) go(current + 1);
+        else if (dx >= limit && hasPrev) go(current - 1);
+    };
+
+    const onStageClick = (e: ReactMouseEvent<HTMLDivElement>) => {
+        if (dragged.current) {
+            dragged.current = false;
+            return;
+        }
+        if (!closeOnBackdropClick || !downOnBackdrop.current) return;
+        downOnBackdrop.current = false;
+        const t = e.target as HTMLElement;
+        if (t === e.currentTarget || t.classList.contains("ehpg-track")) onCloseRef.current();
+    };
+
+    if (!open || !total || typeof document === "undefined") return null;
+
+    const showThumbs = thumbnails && total > 1;
+    const caption = image?.caption;
+
+    return createPortal(
+        <div
+            ref={rootRef}
+            className={`ehpg-root${className ? ` ${className}` : ""}`}
+            style={{ zIndex, ...style }}
+            role="dialog"
+            aria-modal="true"
+            aria-label={labels.dialog}
+            tabIndex={-1}
+            onKeyDown={onKeyDown}
+        >
+            <div className="ehpg-top">
+                <span className="ehpg-counter" aria-live="polite">
+                    {counter && total > 1 ? `${current + 1} / ${total}` : ""}
+                </span>
+                <button type="button" className="ehpg-btn ehpg-close" aria-label={labels.close} onClick={() => onCloseRef.current()}>
+                    <Icon d="M6 6l12 12M18 6L6 18" />
+                </button>
+            </div>
+
+            <div
+                ref={stageRef}
+                className="ehpg-stage"
+                onPointerDown={onPointerDown}
+                onPointerMove={onPointerMove}
+                onPointerUp={endDrag}
+                onPointerCancel={endDrag}
+                onClick={onStageClick}
+            >
+                {total > 1 && (
+                    <button type="button" className="ehpg-btn ehpg-nav ehpg-prev" aria-label={labels.prev} disabled={!hasPrev} onClick={() => go(current - 1)}>
+                        <Icon d="M15 5l-7 7 7 7" />
+                    </button>
+                )}
+                <div className={`ehpg-track${settling ? " is-settling" : ""}`} style={{ transform: drag ? `translate3d(${drag}px,0,0)` : undefined }} onTransitionEnd={() => setSettling(false)}>
+                    {image && (
+                        <img
+                            key={image.src}
+                            className={`ehpg-img${loaded ? " is-loaded" : ""}`}
+                            src={image.src}
+                            srcSet={image.srcSet}
+                            sizes={image.srcSet ? "100vw" : undefined}
+                            alt={image.alt ?? image.caption ?? ""}
+                            draggable={false}
+                            onLoad={() => setLoaded(true)}
+                            onError={() => setLoaded(true)}
+                        />
+                    )}
+                </div>
+                {!loaded && <span className="ehpg-spinner" aria-hidden="true" />}
+                {total > 1 && (
+                    <button type="button" className="ehpg-btn ehpg-nav ehpg-next" aria-label={labels.next} disabled={!hasNext} onClick={() => go(current + 1)}>
+                        <Icon d="M9 5l7 7-7 7" />
+                    </button>
+                )}
+            </div>
+
+            <p className="ehpg-caption">{caption}</p>
+
+            {showThumbs ? (
+                <div ref={thumbsRef} className="ehpg-thumbs">
+                    {images.map((img, i) => (
+                        <button
+                            key={`${img.src}-${i}`}
+                            type="button"
+                            className="ehpg-thumb"
+                            aria-current={i === current ? "true" : undefined}
+                            aria-label={labels.thumbnail.replace("{n}", String(i + 1)).replace("{total}", String(total))}
+                            onClick={() => go(i)}
+                        >
+                            <img src={img.thumbnail ?? img.src} alt="" loading="lazy" decoding="async" draggable={false} />
+                        </button>
+                    ))}
+                </div>
+            ) : (
+                <div />
+            )}
+        </div>,
+        document.body,
+    );
+}
+
+export default PhotoGallery;
