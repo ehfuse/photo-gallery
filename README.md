@@ -57,6 +57,7 @@ export function Gallery() {
 | `loop` | `boolean` | `true` | Wrap from the last photo to the first |
 | `thumbnails` | `boolean` | `true` | Show the thumbnail strip (hidden for a single photo) |
 | `counter` | `boolean` | `true` | Show `3 / 6` |
+| `wheel` | `boolean` | `true` | Mouse wheel / trackpad scroll moves one photo per gesture |
 | `closeOnBackdropClick` | `boolean` | `true` | Close on a click around the photo |
 | `labels` | `Partial<PhotoGalleryLabels>` | English | `PHOTO_GALLERY_LABELS_KO` is exported |
 | `injectStyles` | `boolean` | `true` | Set `false` to use your own CSS (`GALLERY_CSS` is exported as a starting point) |
@@ -75,6 +76,15 @@ Set CSS variables on the root through `style` or `className`:
 ```
 
 `--ehpg-bg` · `--ehpg-fg` · `--ehpg-accent` · `--ehpg-button-bg` · `--ehpg-button-bg-hover` · `--ehpg-thumb-w` · `--ehpg-thumb-h` · `--ehpg-radius` · `--ehpg-font`
+
+## Keeping fixed elements still
+
+While open, the page scroll is locked on `<html>` and `<body>` gets right padding equal to the scrollbar that disappeared, so the page does not shift.
+`position: fixed` elements are not moved by that padding — use the variable the gallery sets on `<html>` (`"0px"` when nothing changed):
+
+```css
+.site-header { position: fixed; left: 0; right: var(--ehpg-scrollbar-gap, 0px); }
+```
 
 ## License
 

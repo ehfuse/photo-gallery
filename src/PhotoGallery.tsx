@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from "react";
+import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, WheelEvent as ReactWheelEvent } from "react";
 import { createPortal } from "react-dom";
 import { GALLERY_CSS } from "./styles";
 
@@ -40,6 +40,8 @@ export interface PhotoGalleryProps {
     thumbnails?: boolean;
     /** Show "3 / 6". Default true */
     counter?: boolean;
+    /** Mouse wheel / trackpad scroll moves to the next or previous photo. Default true */
+    wheel?: boolean;
     /** Close when the dark area around the image is clicked. Default true */
     closeOnBackdropClick?: boolean;
     /** Override texts (default English). `PHOTO_GALLERY_LABELS_KO` is exported for Korean */
@@ -69,6 +71,12 @@ export const PHOTO_GALLERY_LABELS_KO: PhotoGalleryLabels = {
 
 const SWIPE_RATIO = 0.18;
 const SWIPE_MIN = 50;
+/** A wheel event this long after the previous one starts a new gesture (ms) */
+const WHEEL_GESTURE_GAP = 180;
+/** Never step faster than this on wheel (ms) */
+const WHEEL_STEP_MIN = 280;
+/** CSS variable set on <html> while open: width of the scrollbar the lock removed ("0px" if none) */
+export const SCROLLBAR_GAP_VAR = "--ehpg-scrollbar-gap";
 const FOCUSABLE = 'button:not([disabled]), [href], [tabindex]:not([tabindex="-1"])';
 
 function useStyleSheet(enabled: boolean) {
@@ -91,7 +99,7 @@ const Icon = ({ d }: { d: string }) => (
 );
 
 export function PhotoGallery(props: PhotoGalleryProps) {
-    const { images, open, index = 0, onClose, onIndexChange, loop = true, thumbnails = true, counter = true, closeOnBackdropClick = true, injectStyles = true, className, style, zIndex = 1300 } = props;
+    const { images, open, index = 0, onClose, onIndexChange, loop = true, thumbnails = true, counter = true, wheel = true, closeOnBackdropClick = true, injectStyles = true, className, style, zIndex = 1300 } = props;
     const labels = { ...PHOTO_GALLERY_LABELS_EN, ...props.labels };
     const total = images.length;
 
@@ -111,6 +119,7 @@ export function PhotoGallery(props: PhotoGalleryProps) {
     const pointer = useRef<{ id: number; x: number; y: number; moved: boolean } | null>(null);
     const dragged = useRef(false);
     const downOnBackdrop = useRef(false);
+    const wheelState = useRef({ lastEvent: 0, lastDelta: 0, lastStep: 0 });
     const onCloseRef = useRef(onClose);
     onCloseRef.current = onClose;
 
@@ -176,13 +185,19 @@ export function PhotoGallery(props: PhotoGalleryProps) {
         const basePad = parseFloat(getComputedStyle(body).paddingRight) || 0;
         html.style.overflow = "hidden";
         body.style.overflow = "hidden";
-        const gap = html.clientWidth - before;
+        const gap = Math.max(0, html.clientWidth - before);
         if (gap > 0) body.style.paddingRight = `${basePad + gap}px`;
+        // position: fixed elements are not moved by body padding — pages can use
+        // `right: var(--ehpg-scrollbar-gap, 0px)` on them to keep them still too
+        const savedVar = html.style.getPropertyValue(SCROLLBAR_GAP_VAR);
+        html.style.setProperty(SCROLLBAR_GAP_VAR, `${gap}px`);
         rootRef.current?.focus({ preventScroll: true });
         return () => {
             html.style.overflow = saved.html;
             body.style.overflow = saved.body;
             body.style.paddingRight = saved.pad;
+            if (savedVar) html.style.setProperty(SCROLLBAR_GAP_VAR, savedVar);
+            else html.style.removeProperty(SCROLLBAR_GAP_VAR);
             prevFocus?.focus?.({ preventScroll: true });
         };
     }, [open]);
@@ -234,6 +249,29 @@ export function PhotoGallery(props: PhotoGalleryProps) {
                 }
             }
         }
+    };
+
+    // Wheel / trackpad → one photo per gesture. Trackpad momentum keeps sending (shrinking) deltas,
+    // so a step needs a pause before it or a clearly stronger push, and a minimum interval.
+    const onWheel = (e: ReactWheelEvent<HTMLDivElement>) => {
+        if (!wheel || total < 2 || e.ctrlKey) return; // ctrl = pinch zoom
+        const horizontal = Math.abs(e.deltaX) > Math.abs(e.deltaY);
+        // sideways scrolling over an overflowing thumbnail strip scrolls the strip
+        const strip = thumbsRef.current;
+        if (horizontal && strip && strip.contains(e.target as Node) && strip.scrollWidth > strip.clientWidth) return;
+        const d = horizontal ? e.deltaX : e.deltaY;
+        const w = wheelState.current;
+        const now = e.timeStamp || performance.now();
+        const gap = now - w.lastEvent;
+        const prev = w.lastDelta;
+        w.lastEvent = now;
+        w.lastDelta = d;
+        if (Math.abs(d) < 2) return;
+        const fresh = gap > WHEEL_GESTURE_GAP || Math.sign(d) !== Math.sign(prev) || Math.abs(d) > Math.abs(prev) * 1.6 + 4 || e.deltaMode !== 0;
+        if (!fresh || now - w.lastStep < WHEEL_STEP_MIN) return;
+        if (d > 0 ? !hasNext : !hasPrev) return;
+        w.lastStep = now;
+        go(current + (d > 0 ? 1 : -1));
     };
 
     // Swipe / drag on the stage
@@ -302,6 +340,7 @@ export function PhotoGallery(props: PhotoGalleryProps) {
             aria-label={labels.dialog}
             tabIndex={-1}
             onKeyDown={onKeyDown}
+            onWheel={onWheel}
         >
             <div className="ehpg-top">
                 <span className="ehpg-counter" aria-live="polite">
