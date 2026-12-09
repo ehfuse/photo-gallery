@@ -98,7 +98,10 @@ export function PhotoGallery(props: PhotoGalleryProps) {
     useStyleSheet(injectStyles);
 
     const [current, setCurrent] = useState(() => clampIndex(index, total));
-    const [loaded, setLoaded] = useState(false);
+    // The src that finished loading. Tied to the src (not a boolean reset in an effect):
+    // a cached image can fire `load` before a "reset to false" effect runs, which left the
+    // spinner up and the image hidden on the second open.
+    const [loadedSrc, setLoadedSrc] = useState<string | null>(null);
     const [drag, setDrag] = useState(0);
     const [settling, setSettling] = useState(false);
 
@@ -111,10 +114,13 @@ export function PhotoGallery(props: PhotoGalleryProps) {
     const onCloseRef = useRef(onClose);
     onCloseRef.current = onClose;
 
-    // Sync with the requested index when opening or when the prop changes
-    useEffect(() => {
+    // Sync with the requested index when opening or when the prop changes.
+    // Done during render (not in an effect) so a reopen never paints the image shown at the last close.
+    const [synced, setSynced] = useState({ open, index, total });
+    if (synced.open !== open || synced.index !== index || synced.total !== total) {
+        setSynced({ open, index, total });
         if (open) setCurrent(clampIndex(index, total));
-    }, [open, index, total]);
+    }
 
     const go = useCallback(
         (next: number) => {
@@ -133,11 +139,15 @@ export function PhotoGallery(props: PhotoGalleryProps) {
     const hasPrev = loop ? total > 1 : current > 0;
     const hasNext = loop ? total > 1 : current < total - 1;
 
-    // New image → show spinner until it loads
+    // Spinner until the shown image has loaded
     const image = images[current];
-    useEffect(() => {
-        setLoaded(false);
-    }, [image?.src]);
+    const loaded = !!image && loadedSrc === image.src;
+    const imgRef = useRef<HTMLImageElement>(null);
+    useLayoutEffect(() => {
+        // already complete (from cache) → its load event may have fired before React listened
+        const el = imgRef.current;
+        if (open && image && el?.complete && el.naturalWidth > 0) setLoadedSrc(image.src);
+    }, [open, image?.src]);
 
     // Preload neighbours
     useEffect(() => {
@@ -311,14 +321,15 @@ export function PhotoGallery(props: PhotoGalleryProps) {
                     {image && (
                         <img
                             key={image.src}
+                            ref={imgRef}
                             className={`ehpg-img${loaded ? " is-loaded" : ""}`}
                             src={image.src}
                             srcSet={image.srcSet}
                             sizes={image.srcSet ? "100vw" : undefined}
                             alt={image.alt ?? image.caption ?? ""}
                             draggable={false}
-                            onLoad={() => setLoaded(true)}
-                            onError={() => setLoaded(true)}
+                            onLoad={() => setLoadedSrc(image.src)}
+                            onError={() => setLoadedSrc(image.src)}
                         />
                     )}
                 </div>
