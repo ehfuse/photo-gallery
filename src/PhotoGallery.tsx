@@ -75,6 +75,8 @@ const SWIPE_MIN = 50;
 const WHEEL_GESTURE_GAP = 180;
 /** Never step faster than this on wheel (ms) */
 const WHEEL_STEP_MIN = 280;
+/** Cross-fade length — keep in step with the ehpg-in animation in styles.ts (ms) */
+const FADE_MS = 260;
 /** CSS variable set on <html> while open: width of the scrollbar the lock removed ("0px" if none) */
 export const SCROLLBAR_GAP_VAR = "--ehpg-scrollbar-gap";
 const FOCUSABLE = 'button:not([disabled]), [href], [tabindex]:not([tabindex="-1"])';
@@ -110,6 +112,9 @@ export function PhotoGallery(props: PhotoGalleryProps) {
     // a cached image can fire `load` before a "reset to false" effect runs, which left the
     // spinner up and the image hidden on the second open.
     const [loadedSrc, setLoadedSrc] = useState<string | null>(null);
+    // The photo fully on screen. While the next one loads and fades in, it stays underneath
+    // so switching cross-fades instead of blinking through the dark background.
+    const [shown, setShown] = useState<GalleryImage | null>(null);
     const [drag, setDrag] = useState(0);
     const [settling, setSettling] = useState(false);
 
@@ -129,6 +134,7 @@ export function PhotoGallery(props: PhotoGalleryProps) {
     if (synced.open !== open || synced.index !== index || synced.total !== total) {
         setSynced({ open, index, total });
         if (open) setCurrent(clampIndex(index, total));
+        else setShown(null);
     }
 
     const go = useCallback(
@@ -151,6 +157,13 @@ export function PhotoGallery(props: PhotoGalleryProps) {
     // Spinner until the shown image has loaded
     const image = images[current];
     const loaded = !!image && loadedSrc === image.src;
+    const back = shown && image && shown.src !== image.src ? shown : null;
+    useEffect(() => {
+        if (!loaded || !image) return;
+        const t = window.setTimeout(() => setShown(image), FADE_MS);
+        return () => window.clearTimeout(t);
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed by src so an unmemoised `images` array does not restart the timer
+    }, [loaded, image?.src]);
     const imgRef = useRef<HTMLImageElement>(null);
     useLayoutEffect(() => {
         // already complete (from cache) → its load event may have fired before React listened
@@ -366,6 +379,18 @@ export function PhotoGallery(props: PhotoGalleryProps) {
                     </button>
                 )}
                 <div className={`ehpg-track${settling ? " is-settling" : ""}`} style={{ transform: drag ? `translate3d(${drag}px,0,0)` : undefined }} onTransitionEnd={() => setSettling(false)}>
+                    {back && (
+                        <img
+                            key={`back-${back.src}`}
+                            className="ehpg-img ehpg-img-back"
+                            src={back.src}
+                            srcSet={back.srcSet}
+                            sizes={back.srcSet ? "100vw" : undefined}
+                            alt=""
+                            aria-hidden="true"
+                            draggable={false}
+                        />
+                    )}
                     {image && (
                         <img
                             key={image.src}

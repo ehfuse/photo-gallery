@@ -86,6 +86,7 @@ export const GALLERY_CSS: string = `
     user-select: none;
 }
 .ehpg-track {
+    position: relative;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -103,14 +104,25 @@ export const GALLERY_CSS: string = `
     object-fit: contain;
     border-radius: 4px;
     opacity: 0;
-    transform: scale(0.985);
-    transition: opacity 0.3s ease, transform 0.3s ease;
     -webkit-user-drag: none;
     user-select: none;
 }
+/* an animation (not a transition) so a photo already in cache fades in too */
 .ehpg-img.is-loaded {
+    position: relative;
     opacity: 1;
-    transform: none;
+    animation: ehpg-in 0.26s ease-out;
+}
+/* the previous photo, kept underneath until the new one has faded in */
+.ehpg-img-back {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    max-width: none;
+    max-height: none;
+    opacity: 1;
+    pointer-events: none;
 }
 .ehpg-spinner {
     position: absolute;
@@ -122,7 +134,9 @@ export const GALLERY_CSS: string = `
     border: 3px solid rgba(255, 255, 255, 0.2);
     border-top-color: var(--ehpg-accent);
     border-radius: 50%;
-    animation: ehpg-spin 0.8s linear infinite;
+    opacity: 0;
+    /* only after a short wait — a quick load should not flash a spinner */
+    animation: ehpg-spin 0.8s linear infinite, ehpg-show 0s 0.25s forwards;
     pointer-events: none;
 }
 .ehpg-nav {
@@ -234,6 +248,16 @@ export const GALLERY_CSS: string = `
 @keyframes ehpg-fade {
     from {
         opacity: 0;
+    }
+}
+@keyframes ehpg-in {
+    from {
+        opacity: 0;
+    }
+}
+@keyframes ehpg-show {
+    to {
+        opacity: 1;
     }
 }
 @keyframes ehpg-spin {
