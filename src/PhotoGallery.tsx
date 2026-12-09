@@ -166,14 +166,23 @@ export function PhotoGallery(props: PhotoGalleryProps) {
     useEffect(() => {
         if (!open || typeof document === "undefined") return;
         const prevFocus = document.activeElement as HTMLElement | null;
-        const { overflow, paddingRight } = document.body.style;
-        const gap = window.innerWidth - document.documentElement.clientWidth;
-        document.body.style.overflow = "hidden";
-        if (gap > 0) document.body.style.paddingRight = `${gap}px`;
+        const html = document.documentElement;
+        const body = document.body;
+        const saved = { html: html.style.overflow, body: body.style.overflow, pad: body.style.paddingRight };
+        // Lock on <html> too: when the page sets overflow on <html> (e.g. overflow-x: clip), body's
+        // overflow no longer reaches the viewport, the scrollbar stays — and padding for a "removed"
+        // scrollbar shifted the page sideways. Pad only by the width the lock actually freed.
+        const before = html.clientWidth;
+        const basePad = parseFloat(getComputedStyle(body).paddingRight) || 0;
+        html.style.overflow = "hidden";
+        body.style.overflow = "hidden";
+        const gap = html.clientWidth - before;
+        if (gap > 0) body.style.paddingRight = `${basePad + gap}px`;
         rootRef.current?.focus({ preventScroll: true });
         return () => {
-            document.body.style.overflow = overflow;
-            document.body.style.paddingRight = paddingRight;
+            html.style.overflow = saved.html;
+            body.style.overflow = saved.body;
+            body.style.paddingRight = saved.pad;
             prevFocus?.focus?.({ preventScroll: true });
         };
     }, [open]);
