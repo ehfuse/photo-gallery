@@ -291,8 +291,10 @@ export const GALLERY_CSS: string = `
     .ehpg-root.has-side.is-side-open {
         grid-template-columns: minmax(0, 1fr) 0px;
     }
+    /* absolute over every column — the root's backdrop-filter makes it the containing block, so a fixed panel would sit in the 0px column */
     .ehpg-side {
-        position: fixed;
+        grid-column: 1 / -1;
+        position: absolute;
         inset: 0;
         z-index: 2;
         border-left: 0;
