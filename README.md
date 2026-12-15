@@ -2,7 +2,7 @@
 
 A lightweight React photo gallery modal: a large image, prev / next buttons, a thumbnail strip, keyboard and swipe support. No dependencies besides React.
 
-- Large image with a loading spinner and fade-in
+- Large image with a loading spinner; photos cross-fade (the old one fades out while the new one fades in)
 - `<` `>` buttons, optional looping
 - Thumbnail strip that keeps the current photo centred
 - Keyboard: `←` `→` `Home` `End` `Esc`, focus stays inside the dialog
@@ -63,6 +63,7 @@ export function Gallery() {
 | `injectStyles` | `boolean` | `true` | Set `false` to use your own CSS (`GALLERY_CSS` is exported as a starting point) |
 | `className`, `style` | | | Applied to the dialog root |
 | `zIndex` | `number` | `1300` | |
+| `actions` | `ReactNode \| (index) => ReactNode` | | Extra controls in the top bar, left of the close button (e.g. "View post"). The `ehpg-action` class gives a pill button |
 
 ## Theming
 

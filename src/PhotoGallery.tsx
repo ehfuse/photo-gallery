@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, WheelEvent as ReactWheelEvent } from "react";
+import type { CSSProperties, ReactNode, KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, WheelEvent as ReactWheelEvent } from "react";
 import { createPortal } from "react-dom";
 import { GALLERY_CSS } from "./styles";
 
@@ -51,6 +51,9 @@ export interface PhotoGalleryProps {
     className?: string;
     style?: CSSProperties;
     zIndex?: number;
+    /** Extra controls in the top bar, left of the close button — e.g. a "View post" button.
+     *  A function gets the index of the photo on screen. Style them yourself or use the `ehpg-action` class (a pill button). */
+    actions?: ReactNode | ((index: number) => ReactNode);
 }
 
 export const PHOTO_GALLERY_LABELS_EN: PhotoGalleryLabels = {
@@ -76,7 +79,7 @@ const WHEEL_GESTURE_GAP = 180;
 /** Never step faster than this on wheel (ms) */
 const WHEEL_STEP_MIN = 280;
 /** Cross-fade length — keep in step with the ehpg-in animation in styles.ts (ms) */
-const FADE_MS = 260;
+const FADE_MS = 400;
 /** CSS variable set on <html> while open: width of the scrollbar the lock removed ("0px" if none) */
 export const SCROLLBAR_GAP_VAR = "--ehpg-scrollbar-gap";
 const FOCUSABLE = 'button:not([disabled]), [href], [tabindex]:not([tabindex="-1"])';
@@ -359,6 +362,7 @@ export function PhotoGallery(props: PhotoGalleryProps) {
                 <span className="ehpg-counter" aria-live="polite">
                     {counter && total > 1 ? `${current + 1} / ${total}` : ""}
                 </span>
+                {props.actions ? <div className="ehpg-actions">{typeof props.actions === "function" ? props.actions(current) : props.actions}</div> : null}
                 <button type="button" className="ehpg-btn ehpg-close" aria-label={labels.close} onClick={() => onCloseRef.current()}>
                     <Icon d="M6 6l12 12M18 6L6 18" />
                 </button>
@@ -382,7 +386,7 @@ export function PhotoGallery(props: PhotoGalleryProps) {
                     {back && (
                         <img
                             key={`back-${back.src}`}
-                            className="ehpg-img ehpg-img-back"
+                            className={`ehpg-img ehpg-img-back${loaded ? " is-leaving" : ""}`}
                             src={back.src}
                             srcSet={back.srcSet}
                             sizes={back.srcSet ? "100vw" : undefined}

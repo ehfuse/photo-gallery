@@ -46,6 +46,39 @@ export const GALLERY_CSS: string = `
     opacity: 0.8;
     font-variant-numeric: tabular-nums;
 }
+.ehpg-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-left: auto;
+}
+.ehpg-action {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 40px;
+    padding: 0 16px;
+    border: 0;
+    border-radius: 20px;
+    background: var(--ehpg-button-bg);
+    color: inherit;
+    font: inherit;
+    font-size: 15px;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background 0.2s;
+}
+.ehpg-action:hover {
+    background: var(--ehpg-button-bg-hover);
+}
+.ehpg-action:focus-visible {
+    outline: 2px solid var(--ehpg-accent);
+    outline-offset: 2px;
+}
+.ehpg-action svg {
+    width: 18px;
+    height: 18px;
+}
 .ehpg-btn {
     display: inline-grid;
     place-items: center;
@@ -111,9 +144,9 @@ export const GALLERY_CSS: string = `
 .ehpg-img.is-loaded {
     position: relative;
     opacity: 1;
-    animation: ehpg-in 0.26s ease-out;
+    animation: ehpg-in 0.4s ease-in-out;
 }
-/* the previous photo, kept underneath until the new one has faded in */
+/* the previous photo — stays while the new one loads, then fades out while the new one fades in (a true cross-fade) */
 .ehpg-img-back {
     position: absolute;
     inset: 0;
@@ -123,6 +156,10 @@ export const GALLERY_CSS: string = `
     max-height: none;
     opacity: 1;
     pointer-events: none;
+}
+.ehpg-img-back.is-leaving {
+    opacity: 0;
+    animation: ehpg-out 0.4s ease-in-out;
 }
 .ehpg-spinner {
     position: absolute;
@@ -248,6 +285,11 @@ export const GALLERY_CSS: string = `
 @keyframes ehpg-fade {
     from {
         opacity: 0;
+    }
+}
+@keyframes ehpg-out {
+    from {
+        opacity: 1;
     }
 }
 @keyframes ehpg-in {
