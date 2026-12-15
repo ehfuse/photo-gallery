@@ -148,12 +148,11 @@ export const GALLERY_CSS: string = `
 }
 /* the previous photo — stays while the new one loads, then fades out while the new one fades in (a true cross-fade) */
 .ehpg-img-back {
+    /* same size as when it was on screen — centred at its own size within the same max-width / max-height.
+       (100% × 100% with object-fit stretched a smaller photo up to the whole stage, so it grew while fading out) */
     position: absolute;
     inset: 0;
-    width: 100%;
-    height: 100%;
-    max-width: none;
-    max-height: none;
+    margin: auto;
     opacity: 1;
     pointer-events: none;
 }
