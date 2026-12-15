@@ -27,6 +27,36 @@ export const GALLERY_CSS: string = `
     animation: ehpg-fade 0.2s ease-out;
     -webkit-tap-highlight-color: transparent;
 }
+/* side panel (props.side) — the root becomes two columns; the photo column narrows as the panel opens */
+.ehpg-root.has-side {
+    --ehpg-side-w: 420px;
+    grid-template-columns: minmax(0, 1fr) 0px;
+    transition: grid-template-columns 0.32s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+.ehpg-root.has-side.is-side-open {
+    grid-template-columns: minmax(0, 1fr) min(var(--ehpg-side-w), 100vw);
+}
+.ehpg-root.has-side > :not(.ehpg-side) {
+    grid-column: 1;
+}
+.ehpg-side {
+    grid-column: 2;
+    grid-row: 1 / -1;
+    position: relative;
+    min-width: 0;
+    overflow: hidden;
+    background: var(--ehpg-side-bg, #16181a);
+    border-left: 1px solid rgba(255, 255, 255, 0.08);
+}
+.ehpg-side-inner {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    width: min(var(--ehpg-side-w), 100vw);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
 .ehpg-root *,
 .ehpg-root *::before,
 .ehpg-root *::after {
@@ -256,6 +286,25 @@ export const GALLERY_CSS: string = `
     .ehpg-stage {
         padding: 0;
     }
+    /* small screens — the panel covers the gallery, sliding in from the right */
+    .ehpg-root.has-side,
+    .ehpg-root.has-side.is-side-open {
+        grid-template-columns: minmax(0, 1fr) 0px;
+    }
+    .ehpg-side {
+        position: fixed;
+        inset: 0;
+        z-index: 2;
+        border-left: 0;
+        transform: translateX(100%);
+        transition: transform 0.32s cubic-bezier(0.2, 0.7, 0.2, 1);
+    }
+    .ehpg-root.is-side-open .ehpg-side {
+        transform: none;
+    }
+    .ehpg-side-inner {
+        width: 100%;
+    }
     .ehpg-img {
         border-radius: 0;
     }
@@ -309,6 +358,8 @@ export const GALLERY_CSS: string = `
 @media (prefers-reduced-motion: reduce) {
     .ehpg-root,
     .ehpg-img,
+    .ehpg-root.has-side,
+    .ehpg-side,
     .ehpg-track.is-settling {
         animation: none;
         transition: none;

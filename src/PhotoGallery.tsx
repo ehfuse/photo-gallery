@@ -54,6 +54,15 @@ export interface PhotoGalleryProps {
     /** Extra controls in the top bar, left of the close button — e.g. a "View post" button.
      *  A function gets the index of the photo on screen. Style them yourself or use the `ehpg-action` class (a pill button). */
     actions?: ReactNode | ((index: number) => ReactNode);
+    /** A panel that slides in on the right (e.g. the post a photo belongs to). The photo area narrows beside it;
+     *  on small screens it covers the gallery. Keys and the wheel inside it do not change photos. */
+    side?: ReactNode;
+    /** Show the side panel. Default false */
+    sideOpen?: boolean;
+    /** Esc while the side panel is open calls this instead of closing the gallery */
+    onSideClose?: () => void;
+    /** Side panel width (CSS length or px). Default 420 */
+    sideWidth?: number | string;
 }
 
 export const PHOTO_GALLERY_LABELS_EN: PhotoGalleryLabels = {
@@ -228,11 +237,21 @@ export function PhotoGallery(props: PhotoGalleryProps) {
         strip.scrollTo({ left, behavior: "smooth" });
     }, [open, current]);
 
+    const sideOpen = !!props.side && !!props.sideOpen;
+    // closed panel: out of the tab order (set on the element — the `inert` prop differs between React versions)
+    const sideRef = useRef<HTMLElement>(null);
+    useEffect(() => {
+        if (sideRef.current) (sideRef.current as HTMLElement & { inert: boolean }).inert = !sideOpen;
+    }, [sideOpen, open]);
+    const inSide = (target: EventTarget | null) => !!(target as HTMLElement | null)?.closest?.(".ehpg-side");
     const onKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
+        // typing and moving inside the side panel (comment box, links) never changes the photo
+        if (e.key !== "Escape" && e.key !== "Tab" && inSide(e.target)) return;
         switch (e.key) {
             case "Escape":
                 e.preventDefault();
-                onCloseRef.current();
+                if (sideOpen && props.onSideClose) props.onSideClose();
+                else onCloseRef.current();
                 return;
             case "ArrowLeft":
                 e.preventDefault();
@@ -271,6 +290,7 @@ export function PhotoGallery(props: PhotoGalleryProps) {
     // so a step needs a pause before it or a clearly stronger push, and a minimum interval.
     const onWheel = (e: ReactWheelEvent<HTMLDivElement>) => {
         if (!wheel || total < 2 || e.ctrlKey) return; // ctrl = pinch zoom
+        if (inSide(e.target)) return; // the side panel scrolls
         const horizontal = Math.abs(e.deltaX) > Math.abs(e.deltaY);
         // sideways scrolling over an overflowing thumbnail strip scrolls the strip
         const strip = thumbsRef.current;
@@ -349,8 +369,8 @@ export function PhotoGallery(props: PhotoGalleryProps) {
     return createPortal(
         <div
             ref={rootRef}
-            className={`ehpg-root${className ? ` ${className}` : ""}`}
-            style={{ zIndex, ...style }}
+            className={`ehpg-root${props.side ? " has-side" : ""}${sideOpen ? " is-side-open" : ""}${className ? ` ${className}` : ""}`}
+            style={{ zIndex, ...(props.sideWidth !== undefined ? { ["--ehpg-side-w" as string]: typeof props.sideWidth === "number" ? `${props.sideWidth}px` : props.sideWidth } : null), ...style }}
             role="dialog"
             aria-modal="true"
             aria-label={labels.dialog}
@@ -438,6 +458,11 @@ export function PhotoGallery(props: PhotoGalleryProps) {
             ) : (
                 <div />
             )}
+            {props.side ? (
+                <aside ref={sideRef} className="ehpg-side" aria-hidden={sideOpen ? undefined : true}>
+                    <div className="ehpg-side-inner">{props.side}</div>
+                </aside>
+            ) : null}
         </div>,
         document.body,
     );

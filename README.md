@@ -64,6 +64,10 @@ export function Gallery() {
 | `className`, `style` | | | Applied to the dialog root |
 | `zIndex` | `number` | `1300` | |
 | `actions` | `ReactNode \| (index) => ReactNode` | | Extra controls in the top bar, left of the close button (e.g. "View post"). The `ehpg-action` class gives a pill button |
+| `side` | `ReactNode` | | A panel that slides in on the right (e.g. the post a photo belongs to). The photo area narrows beside it; on screens up to 640px it covers the gallery. Keys and the wheel inside it do not change photos |
+| `sideOpen` | `boolean` | `false` | Show the side panel |
+| `onSideClose` | `() => void` | | `Esc` while the panel is open calls this instead of closing the gallery |
+| `sideWidth` | `number \| string` | `420` | Panel width |
 
 ## Theming
 
@@ -76,7 +80,7 @@ Set CSS variables on the root through `style` or `className`:
 />
 ```
 
-`--ehpg-bg` · `--ehpg-fg` · `--ehpg-accent` · `--ehpg-button-bg` · `--ehpg-button-bg-hover` · `--ehpg-thumb-w` · `--ehpg-thumb-h` · `--ehpg-radius` · `--ehpg-font`
+`--ehpg-bg` · `--ehpg-side-bg` · `--ehpg-fg` · `--ehpg-accent` · `--ehpg-button-bg` · `--ehpg-button-bg-hover` · `--ehpg-thumb-w` · `--ehpg-thumb-h` · `--ehpg-radius` · `--ehpg-font`
 
 ## Keeping fixed elements still
 
