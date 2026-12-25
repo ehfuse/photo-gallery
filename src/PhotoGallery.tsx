@@ -91,6 +91,14 @@ const WHEEL_STEP_MIN = 280;
 const FADE_MS = 400;
 /** CSS variable set on <html> while open: width of the scrollbar the lock removed ("0px" if none) */
 export const SCROLLBAR_GAP_VAR = "--ehpg-scrollbar-gap";
+/** Largest zoom (pinch, trackpad pinch) and the zoom of a double tap / double click */
+const ZOOM_MAX = 4;
+const ZOOM_TAP = 2.5;
+/** While two fingers are down the photo may shrink a little below its size; it springs back when released */
+const ZOOM_MIN = 0.8;
+/** Two taps this close in time (ms) and place (px) are a double tap */
+const TAP_GAP = 300;
+const TAP_SLOP = 30;
 const FOCUSABLE = 'button:not([disabled]), [href], [tabindex]:not([tabindex="-1"])';
 
 function useStyleSheet(enabled: boolean) {
@@ -105,6 +113,16 @@ function useStyleSheet(enabled: boolean) {
 }
 
 const clampIndex = (i: number, len: number) => (len ? Math.min(Math.max(i, 0), len - 1) : 0);
+
+/** Zoom of one photo. Tied to its src, so another photo always starts unzoomed */
+interface Zoom {
+    src: string;
+    scale: number;
+    x: number;
+    y: number;
+}
+const zoomStyle = (zoom: Zoom | null, src: string): CSSProperties | undefined =>
+    zoom && zoom.src === src && (zoom.scale !== 1 || zoom.x || zoom.y) ? { transform: `translate3d(${zoom.x}px,${zoom.y}px,0) scale(${zoom.scale})` } : undefined;
 
 const Icon = ({ d }: { d: string }) => (
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
@@ -129,12 +147,21 @@ export function PhotoGallery(props: PhotoGalleryProps) {
     const [shown, setShown] = useState<GalleryImage | null>(null);
     const [drag, setDrag] = useState(0);
     const [settling, setSettling] = useState(false);
+    const [zoom, setZoomState] = useState<Zoom | null>(null);
+    const [zoomSettling, setZoomSettling] = useState(false);
 
     const rootRef = useRef<HTMLDivElement>(null);
     const stageRef = useRef<HTMLDivElement>(null);
     const thumbsRef = useRef<HTMLDivElement>(null);
     const pointer = useRef<{ id: number; x: number; y: number; moved: boolean } | null>(null);
     const dragged = useRef(false);
+    // Zoom gestures. The ref mirrors the state: several pointer events can arrive before a render
+    const zoomRef = useRef<Zoom | null>(null);
+    const fingers = useRef(new Map<number, { x: number; y: number }>());
+    const pinch = useRef<{ dist: number; x: number; y: number; from: Zoom } | null>(null);
+    const pan = useRef<{ id: number; x: number; y: number; from: Zoom } | null>(null);
+    const down = useRef<{ x: number; y: number; t: number } | null>(null);
+    const lastTap = useRef<{ x: number; y: number; t: number } | null>(null);
     const downOnBackdrop = useRef(false);
     const wheelState = useRef({ lastEvent: 0, lastDelta: 0, lastStep: 0 });
     const onCloseRef = useRef(onClose);
@@ -146,7 +173,11 @@ export function PhotoGallery(props: PhotoGalleryProps) {
     if (synced.open !== open || synced.index !== index || synced.total !== total) {
         setSynced({ open, index, total });
         if (open) setCurrent(clampIndex(index, total));
-        else setShown(null);
+        else {
+            setShown(null);
+            setZoomState(null);
+            zoomRef.current = null;
+        }
     }
 
     const go = useCallback(
@@ -172,7 +203,14 @@ export function PhotoGallery(props: PhotoGalleryProps) {
     const back = shown && image && shown.src !== image.src ? shown : null;
     useEffect(() => {
         if (!loaded || !image) return;
-        const t = window.setTimeout(() => setShown(image), FADE_MS);
+        const t = window.setTimeout(() => {
+            setShown(image);
+            // the previous photo kept its zoom while it faded out; now it is gone, coming back to it starts unzoomed
+            if (zoomRef.current && zoomRef.current.src !== image.src) {
+                zoomRef.current = null;
+                setZoomState(null);
+            }
+        }, FADE_MS);
         return () => window.clearTimeout(t);
         // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed by src so an unmemoised `images` array does not restart the timer
     }, [loaded, image?.src]);
@@ -286,11 +324,81 @@ export function PhotoGallery(props: PhotoGalleryProps) {
         }
     };
 
+    // ---- Zoom -------------------------------------------------------------------------------
+    // The photo is centred in the stage, so a zoom is a scale plus an offset from the stage centre.
+    const currentZoom = (): Zoom => (image && zoomRef.current?.src === image.src ? zoomRef.current : { src: image?.src ?? "", scale: 1, x: 0, y: 0 });
+    const zoomed = !!image && zoom?.src === image.src && zoom.scale > 1;
+    const setZoom = (next: Zoom, settle = false) => {
+        zoomRef.current = next;
+        setZoomSettling(settle);
+        setZoomState(next);
+    };
+    /** Keep the photo's edges from coming inside the stage */
+    const within = (z: Zoom): Zoom => {
+        const stage = stageRef.current;
+        const img = imgRef.current;
+        if (!stage || !img) return z;
+        const mx = Math.max(0, (img.offsetWidth * z.scale - stage.clientWidth) / 2);
+        const my = Math.max(0, (img.offsetHeight * z.scale - stage.clientHeight) / 2);
+        return { ...z, x: Math.min(mx, Math.max(-mx, z.x)), y: Math.min(my, Math.max(-my, z.y)) };
+    };
+    /** Zoom `from` to `scale` so that what was under (fromX, fromY) is now under (toX, toY) — client coordinates */
+    const zoomAt = (from: Zoom, scale: number, fromX: number, fromY: number, toX = fromX, toY = fromY): Zoom => {
+        const box = stageRef.current?.getBoundingClientRect();
+        if (!box) return from;
+        const cx = box.left + box.width / 2;
+        const cy = box.top + box.height / 2;
+        const k = scale / from.scale;
+        return within({ src: from.src, scale, x: toX - cx - (fromX - cx - from.x) * k, y: toY - cy - (fromY - cy - from.y) * k });
+    };
+    const twoFingers = () => {
+        const [a, b] = [...fingers.current.values()];
+        return { dist: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)), x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+    };
+    // Trackpad pinch (and ctrl + wheel) arrives as a wheel event with ctrlKey. React's wheel listener is passive,
+    // so the browser would zoom the whole page — listen natively to stop that
+    const pinchWheel = useRef<(e: WheelEvent) => void>(() => undefined);
+    pinchWheel.current = (e) => {
+        if (!e.ctrlKey || !loaded) return;
+        e.preventDefault();
+        const from = currentZoom();
+        const step = Math.max(-40, Math.min(40, e.deltaMode === 0 ? e.deltaY : e.deltaY * 16));
+        const scale = Math.min(ZOOM_MAX, Math.max(1, from.scale * Math.exp(-step * 0.01)));
+        setZoom(zoomAt(from, scale, e.clientX, e.clientY));
+    };
+    useEffect(() => {
+        const stage = stageRef.current;
+        if (!open || !stage) return;
+        const onNativeWheel = (e: WheelEvent) => pinchWheel.current(e);
+        // turning the phone changes the photo's size — start over
+        const onResize = () => {
+            zoomRef.current = null;
+            setZoomState(null);
+        };
+        stage.addEventListener("wheel", onNativeWheel, { passive: false });
+        window.addEventListener("resize", onResize);
+        return () => {
+            stage.removeEventListener("wheel", onNativeWheel);
+            window.removeEventListener("resize", onResize);
+            fingers.current.clear();
+            pinch.current = null;
+            pan.current = null;
+            pointer.current = null;
+        };
+    }, [open]);
+
     // Wheel / trackpad → one photo per gesture. Trackpad momentum keeps sending (shrinking) deltas,
     // so a step needs a pause before it or a clearly stronger push, and a minimum interval.
     const onWheel = (e: ReactWheelEvent<HTMLDivElement>) => {
-        if (!wheel || total < 2 || e.ctrlKey) return; // ctrl = pinch zoom
-        if (inSide(e.target)) return; // the side panel scrolls
+        if (e.ctrlKey || inSide(e.target)) return; // ctrl = pinch zoom, the side panel scrolls
+        if (zoomed && stageRef.current?.contains(e.target as Node)) {
+            // zoomed in: scrolling moves around the photo instead of changing it
+            const k = e.deltaMode === 0 ? 1 : 16;
+            const z = currentZoom();
+            setZoom(within({ ...z, x: z.x - e.deltaX * k, y: z.y - e.deltaY * k }));
+            return;
+        }
+        if (!wheel || total < 2) return;
         const horizontal = Math.abs(e.deltaX) > Math.abs(e.deltaY);
         // sideways scrolling over an overflowing thumbnail strip scrolls the strip
         const strip = thumbsRef.current;
@@ -310,18 +418,62 @@ export function PhotoGallery(props: PhotoGalleryProps) {
         go(current + (d > 0 ? 1 : -1));
     };
 
-    // Swipe / drag on the stage
+    // Pointers on the stage: one finger swipes to another photo (or moves around a zoomed one), two fingers pinch,
+    // a double tap zooms in and back out
     const onPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
         // a backdrop click must start on the backdrop (pressing a button and sliding off must not close)
         const t = e.target as HTMLElement;
         downOnBackdrop.current = t === e.currentTarget || t.classList.contains("ehpg-track");
-        if (e.button !== 0 || total < 2) return;
+        if (e.button !== 0) return;
         if ((e.target as HTMLElement).closest("button")) return;
-        pointer.current = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: false };
-        dragged.current = false;
+        // the first finger of a new touch — forget any finger whose end never arrived
+        if (e.isPrimary) {
+            fingers.current.clear();
+            pinch.current = null;
+        }
+        if (fingers.current.size >= 2) return;
+        fingers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
         setSettling(false);
+        if (fingers.current.size === 2) {
+            pointer.current = null;
+            pan.current = null;
+            down.current = null;
+            lastTap.current = null;
+            setDrag(0);
+            dragged.current = true; // the click that may follow must not close the gallery
+            if (!loaded) return;
+            for (const id of fingers.current.keys()) e.currentTarget.setPointerCapture(id);
+            pinch.current = { ...twoFingers(), from: currentZoom() };
+            return;
+        }
+        dragged.current = false;
+        down.current = t === imgRef.current ? { x: e.clientX, y: e.clientY, t: e.timeStamp } : null;
+        if (zoomed) pan.current = { id: e.pointerId, x: e.clientX, y: e.clientY, from: currentZoom() };
+        else if (total > 1) pointer.current = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: false };
     };
     const onPointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
+        const finger = fingers.current.get(e.pointerId);
+        if (!finger) return;
+        finger.x = e.clientX;
+        finger.y = e.clientY;
+        if (pinch.current) {
+            const { dist, x, y, from } = pinch.current;
+            const now = twoFingers();
+            const scale = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, (from.scale * now.dist) / dist));
+            setZoom(zoomAt(from, scale, x, y, now.x, now.y));
+            return;
+        }
+        if (pan.current?.id === e.pointerId) {
+            const { x, y, from } = pan.current;
+            const [mx, my] = [e.clientX - x, e.clientY - y];
+            if (!dragged.current) {
+                if (Math.hypot(mx, my) < 8) return;
+                dragged.current = true;
+                e.currentTarget.setPointerCapture(e.pointerId);
+            }
+            setZoom(within({ ...from, x: from.x + mx, y: from.y + my }));
+            return;
+        }
         const p = pointer.current;
         if (!p || p.id !== e.pointerId) return;
         const dx = e.clientX - p.x;
@@ -337,15 +489,40 @@ export function PhotoGallery(props: PhotoGalleryProps) {
         setDrag(edge ? dx / 3 : dx);
     };
     const endDrag = (e: ReactPointerEvent<HTMLDivElement>) => {
-        const p = pointer.current;
-        if (!p || p.id !== e.pointerId) return;
-        pointer.current = null;
-        if (!p.moved) return;
+        if (!fingers.current.delete(e.pointerId)) return;
+        if (pinch.current) {
+            pinch.current = null;
+            const z = currentZoom();
+            // close to its own size (or smaller) → back to exactly that
+            if (z.scale < 1.05) setZoom({ ...z, scale: 1, x: 0, y: 0 }, true);
+            else {
+                // the finger still down goes on moving the zoomed photo
+                const [rest] = fingers.current;
+                if (rest) pan.current = { id: rest[0], ...rest[1], from: z };
+            }
+            return;
+        }
+        if (pan.current?.id === e.pointerId) pan.current = null;
+        const p = pointer.current?.id === e.pointerId ? pointer.current : null;
+        if (p) pointer.current = null;
+        const start = down.current;
+        down.current = null;
+        if (e.type !== "pointercancel" && loaded && start && !dragged.current && e.timeStamp - start.t < TAP_GAP && Math.hypot(e.clientX - start.x, e.clientY - start.y) < 8) {
+            const before = lastTap.current;
+            if (before && e.timeStamp - before.t < TAP_GAP && Math.hypot(e.clientX - before.x, e.clientY - before.y) < TAP_SLOP) {
+                lastTap.current = null;
+                const from = currentZoom();
+                setZoom(from.scale > 1 ? { ...from, scale: 1, x: 0, y: 0 } : zoomAt(from, ZOOM_TAP, e.clientX, e.clientY), true);
+            } else lastTap.current = { x: e.clientX, y: e.clientY, t: e.timeStamp };
+            return;
+        }
+        if (!p?.moved) return;
         const width = stageRef.current?.clientWidth || window.innerWidth;
         const dx = e.clientX - p.x;
         const limit = Math.max(SWIPE_MIN, width * SWIPE_RATIO);
         setSettling(true);
         setDrag(0);
+        if (e.type === "pointercancel") return;
         if (dx <= -limit && hasNext) go(current + 1);
         else if (dx >= limit && hasPrev) go(current - 1);
     };
@@ -390,7 +567,7 @@ export function PhotoGallery(props: PhotoGalleryProps) {
 
             <div
                 ref={stageRef}
-                className="ehpg-stage"
+                className={`ehpg-stage${zoomed ? " is-zoomed" : ""}`}
                 onPointerDown={onPointerDown}
                 onPointerMove={onPointerMove}
                 onPointerUp={endDrag}
@@ -402,13 +579,14 @@ export function PhotoGallery(props: PhotoGalleryProps) {
                         <Icon d="M15 5l-7 7 7 7" />
                     </button>
                 )}
-                <div className={`ehpg-track${settling ? " is-settling" : ""}`} style={{ transform: drag ? `translate3d(${drag}px,0,0)` : undefined }} onTransitionEnd={() => setSettling(false)}>
+                <div className={`ehpg-track${settling ? " is-settling" : ""}`} style={{ transform: drag ? `translate3d(${drag}px,0,0)` : undefined }} onTransitionEnd={(e) => (e.target === e.currentTarget ? setSettling(false) : setZoomSettling(false))}>
                     {back && (
                         <img
                             key={`back-${back.src}`}
                             className={`ehpg-img ehpg-img-back${loaded ? " is-leaving" : ""}`}
                             src={back.src}
                             srcSet={back.srcSet}
+                            style={zoomStyle(zoom, back.src)}
                             sizes={back.srcSet ? "100vw" : undefined}
                             alt=""
                             aria-hidden="true"
@@ -419,9 +597,10 @@ export function PhotoGallery(props: PhotoGalleryProps) {
                         <img
                             key={image.src}
                             ref={imgRef}
-                            className={`ehpg-img${loaded ? " is-loaded" : ""}`}
+                            className={`ehpg-img${loaded ? " is-loaded" : ""}${zoomSettling ? " is-settling" : ""}`}
                             src={image.src}
                             srcSet={image.srcSet}
+                            style={zoomStyle(zoom, image.src)}
                             sizes={image.srcSet ? "100vw" : undefined}
                             alt={image.alt ?? image.caption ?? ""}
                             draggable={false}

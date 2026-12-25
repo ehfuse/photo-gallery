@@ -145,8 +145,18 @@ export const GALLERY_CSS: string = `
     justify-content: center;
     padding: 0 84px;
     overflow: hidden;
-    touch-action: pan-y pinch-zoom;
+    /* the gallery handles every touch on the photo: swipe, pinch zoom, double tap */
+    touch-action: none;
     user-select: none;
+}
+.ehpg-stage.is-zoomed {
+    cursor: grab;
+}
+/* a pinch that starts outside the photo must not zoom the page behind */
+.ehpg-top,
+.ehpg-caption,
+.ehpg-thumbs {
+    touch-action: pan-x pan-y;
 }
 .ehpg-track {
     position: relative;
@@ -158,6 +168,9 @@ export const GALLERY_CSS: string = `
     will-change: transform;
 }
 .ehpg-track.is-settling {
+    transition: transform 0.25s ease-out;
+}
+.ehpg-img.is-settling {
     transition: transform 0.25s ease-out;
 }
 .ehpg-img {
@@ -362,7 +375,8 @@ export const GALLERY_CSS: string = `
     .ehpg-img,
     .ehpg-root.has-side,
     .ehpg-side,
-    .ehpg-track.is-settling {
+    .ehpg-track.is-settling,
+    .ehpg-img.is-settling {
         animation: none;
         transition: none;
     }

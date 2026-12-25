@@ -7,6 +7,7 @@ A lightweight React photo gallery modal: a large image, prev / next buttons, a t
 - Thumbnail strip that keeps the current photo centred
 - Keyboard: `←` `→` `Home` `End` `Esc`, focus stays inside the dialog
 - Swipe / drag to change photos (touch, pen, mouse)
+- Pinch to zoom up to 4×, drag to move around the zoomed photo, double tap / double click to zoom in and back out (trackpad pinch works too)
 - Locks page scroll while open and returns focus when closed
 - Preloads the next and previous photos
 - Themeable with CSS variables; English and Korean labels included
@@ -57,7 +58,7 @@ export function Gallery() {
 | `loop` | `boolean` | `true` | Wrap from the last photo to the first |
 | `thumbnails` | `boolean` | `true` | Show the thumbnail strip (hidden for a single photo) |
 | `counter` | `boolean` | `true` | Show `3 / 6` |
-| `wheel` | `boolean` | `true` | Mouse wheel / trackpad scroll moves one photo per gesture |
+| `wheel` | `boolean` | `true` | Mouse wheel / trackpad scroll moves one photo per gesture (moves around the photo while zoomed in) |
 | `closeOnBackdropClick` | `boolean` | `true` | Close on a click around the photo |
 | `labels` | `Partial<PhotoGalleryLabels>` | English | `PHOTO_GALLERY_LABELS_KO` is exported |
 | `injectStyles` | `boolean` | `true` | Set `false` to use your own CSS (`GALLERY_CSS` is exported as a starting point) |
