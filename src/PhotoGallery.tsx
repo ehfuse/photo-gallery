@@ -422,10 +422,17 @@ export function PhotoGallery(props: PhotoGalleryProps) {
             zoomRef.current = null;
             setZoomState(null);
         };
+        // touch-action: none stops the page from scrolling, but the browser still counts a quick swipe as a fling and drops
+        // the first tap that follows (the close button needed two). Taking the moves ourselves leaves no fling behind.
+        const onNativeTouchMove = (e: TouchEvent) => {
+            if (e.cancelable) e.preventDefault();
+        };
         stage.addEventListener("wheel", onNativeWheel, { passive: false });
+        stage.addEventListener("touchmove", onNativeTouchMove, { passive: false });
         window.addEventListener("resize", onResize);
         return () => {
             stage.removeEventListener("wheel", onNativeWheel);
+            stage.removeEventListener("touchmove", onNativeTouchMove);
             window.removeEventListener("resize", onResize);
             fingers.current.clear();
             pinch.current = null;
