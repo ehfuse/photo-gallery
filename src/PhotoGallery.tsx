@@ -83,6 +83,10 @@ export const PHOTO_GALLERY_LABELS_KO: PhotoGalleryLabels = {
 
 const SWIPE_RATIO = 0.18;
 const SWIPE_MIN = 50;
+/** Space between two photos while swiping (px) */
+const SLIDE_GAP = 16;
+/** Slide length after the finger lets go — keep in step with .ehpg-track.is-settling in styles.ts (ms) */
+const SLIDE_MS = 250;
 /** A wheel event this long after the previous one starts a new gesture (ms) */
 const WHEEL_GESTURE_GAP = 180;
 /** Never step faster than this on wheel (ms) */
@@ -147,6 +151,12 @@ export function PhotoGallery(props: PhotoGalleryProps) {
     const [shown, setShown] = useState<GalleryImage | null>(null);
     const [drag, setDrag] = useState(0);
     const [settling, setSettling] = useState(false);
+    // The neighbour that follows the finger: -1 previous, 1 next
+    const [side, setSide] = useState<-1 | 0 | 1>(0);
+    // The photo that arrived by sliding — it is already on screen, so it must not fade in again
+    const [still, setStill] = useState<string | null>(null);
+    // A swipe on its way to photo `to`; the index changes when the slide ends
+    const sliding = useRef<{ to: number; timer: number } | null>(null);
     const [zoom, setZoomState] = useState<Zoom | null>(null);
     const [zoomSettling, setZoomSettling] = useState(false);
 
@@ -177,12 +187,28 @@ export function PhotoGallery(props: PhotoGalleryProps) {
             setShown(null);
             setZoomState(null);
             zoomRef.current = null;
+            setDrag(0);
+            setSettling(false);
+            setSide(0);
+            setStill(null);
         }
     }
+    const stopSlide = () => {
+        if (sliding.current) window.clearTimeout(sliding.current.timer);
+        sliding.current = null;
+    };
+    useEffect(() => stopSlide, [open]);
 
     const go = useCallback(
         (next: number) => {
             if (!total) return;
+            // a button, key or thumbnail pressed while a swipe is still sliding takes over
+            if (sliding.current) {
+                stopSlide();
+                setDrag(0);
+                setSettling(false);
+                setSide(0);
+            }
             let i = next;
             if (loop) i = ((next % total) + total) % total;
             else i = clampIndex(next, total);
@@ -194,6 +220,22 @@ export function PhotoGallery(props: PhotoGalleryProps) {
         [total, loop, onIndexChange],
     );
 
+    /** The slide has arrived: the neighbour becomes the current photo, in the same place on screen */
+    const arrive = () => {
+        const to = sliding.current?.to;
+        const next = to === undefined ? undefined : images[to];
+        stopSlide();
+        setDrag(0);
+        setSettling(false);
+        setSide(0);
+        if (to === undefined || !next) return;
+        setStill(next.src);
+        setShown(next);
+        go(to);
+    };
+    const arriveRef = useRef(arrive);
+    arriveRef.current = arrive;
+
     const hasPrev = loop ? total > 1 : current > 0;
     const hasNext = loop ? total > 1 : current < total - 1;
 
@@ -201,6 +243,11 @@ export function PhotoGallery(props: PhotoGalleryProps) {
     const image = images[current];
     const loaded = !!image && loadedSrc === image.src;
     const back = shown && image && shown.src !== image.src ? shown : null;
+    const beside = side && total > 1 ? images[(current + side + total) % total] : undefined;
+    const slideStep = () => (stageRef.current?.clientWidth || window.innerWidth) + SLIDE_GAP;
+    useEffect(() => {
+        if (still && still !== image?.src) setStill(null);
+    }, [still, image?.src]);
     useEffect(() => {
         if (!loaded || !image) return;
         const t = window.setTimeout(() => {
@@ -432,6 +479,8 @@ export function PhotoGallery(props: PhotoGalleryProps) {
             pinch.current = null;
         }
         if (fingers.current.size >= 2) return;
+        // the next swipe can start before the last one has finished sliding
+        if (sliding.current) arrive();
         fingers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
         setSettling(false);
         if (fingers.current.size === 2) {
@@ -486,6 +535,7 @@ export function PhotoGallery(props: PhotoGalleryProps) {
         }
         // resist at the ends when not looping
         const edge = (!hasPrev && dx > 0) || (!hasNext && dx < 0);
+        setSide(edge || !dx ? 0 : dx < 0 ? 1 : -1);
         setDrag(edge ? dx / 3 : dx);
     };
     const endDrag = (e: ReactPointerEvent<HTMLDivElement>) => {
@@ -521,10 +571,13 @@ export function PhotoGallery(props: PhotoGalleryProps) {
         const dx = e.clientX - p.x;
         const limit = Math.max(SWIPE_MIN, width * SWIPE_RATIO);
         setSettling(true);
-        setDrag(0);
-        if (e.type === "pointercancel") return;
-        if (dx <= -limit && hasNext) go(current + 1);
-        else if (dx >= limit && hasPrev) go(current - 1);
+        const dir = e.type === "pointercancel" ? 0 : dx <= -limit && hasNext ? 1 : dx >= limit && hasPrev ? -1 : 0;
+        // too short: the photo springs back
+        if (!dir) return setDrag(0);
+        setSide(dir);
+        setDrag(-dir * slideStep());
+        // transitionend normally ends the slide; the timer covers browsers that never send it (reduced motion, hidden tab)
+        sliding.current = { to: (current + dir + total) % total, timer: window.setTimeout(() => arriveRef.current(), SLIDE_MS + 50) };
     };
 
     const onStageClick = (e: ReactMouseEvent<HTMLDivElement>) => {
@@ -546,7 +599,7 @@ export function PhotoGallery(props: PhotoGalleryProps) {
     return createPortal(
         <div
             ref={rootRef}
-            className={`ehpg-root${props.side ? " has-side" : ""}${sideOpen ? " is-side-open" : ""}${className ? ` ${className}` : ""}`}
+            className={`ehpg-root${images.some((i) => i.caption) ? " has-captions" : ""}${props.side ? " has-side" : ""}${sideOpen ? " is-side-open" : ""}${className ? ` ${className}` : ""}`}
             style={{ zIndex, ...(props.sideWidth !== undefined ? { ["--ehpg-side-w" as string]: typeof props.sideWidth === "number" ? `${props.sideWidth}px` : props.sideWidth } : null), ...style }}
             role="dialog"
             aria-modal="true"
@@ -579,7 +632,7 @@ export function PhotoGallery(props: PhotoGalleryProps) {
                         <Icon d="M15 5l-7 7 7 7" />
                     </button>
                 )}
-                <div className={`ehpg-track${settling ? " is-settling" : ""}`} style={{ transform: drag ? `translate3d(${drag}px,0,0)` : undefined }} onTransitionEnd={(e) => (e.target === e.currentTarget ? setSettling(false) : setZoomSettling(false))}>
+                <div className={`ehpg-track${settling ? " is-settling" : ""}`} style={{ transform: drag ? `translate3d(${drag}px,0,0)` : undefined }} onTransitionEnd={(e) => (e.target === e.currentTarget ? arrive() : setZoomSettling(false))}>
                     {back && (
                         <img
                             key={`back-${back.src}`}
@@ -593,11 +646,25 @@ export function PhotoGallery(props: PhotoGalleryProps) {
                             draggable={false}
                         />
                     )}
+                    {beside && beside.src !== image?.src && (
+                        // same key as the current photo below: when the slide ends the very same element stays on screen
+                        <img
+                            key={beside.src}
+                            className="ehpg-img ehpg-img-side"
+                            src={beside.src}
+                            srcSet={beside.srcSet}
+                            style={{ transform: `translate3d(${side * slideStep()}px,0,0)` }}
+                            sizes={beside.srcSet ? "100vw" : undefined}
+                            alt=""
+                            aria-hidden="true"
+                            draggable={false}
+                        />
+                    )}
                     {image && (
                         <img
                             key={image.src}
                             ref={imgRef}
-                            className={`ehpg-img${loaded ? " is-loaded" : ""}${zoomSettling ? " is-settling" : ""}`}
+                            className={`ehpg-img${loaded ? " is-loaded" : ""}${still === image.src ? " is-still" : ""}${zoomSettling ? " is-settling" : ""}`}
                             src={image.src}
                             srcSet={image.srcSet}
                             style={zoomStyle(zoom, image.src)}

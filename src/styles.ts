@@ -189,6 +189,18 @@ export const GALLERY_CSS: string = `
     opacity: 1;
     animation: ehpg-in 0.4s ease-in-out;
 }
+/* it slid in under the finger — already visible, no fade */
+.ehpg-img.is-still {
+    animation: none;
+}
+/* the neighbour beside the current photo while swiping — sized like the previous photo below */
+.ehpg-img-side {
+    position: absolute;
+    inset: 0;
+    margin: auto;
+    opacity: 1;
+    pointer-events: none;
+}
 /* the previous photo — stays while the new one loads, then fades out while the new one fades in (a true cross-fade) */
 .ehpg-img-back {
     /* same size as when it was on screen — centred at its own size within the same max-width / max-height.
@@ -244,6 +256,10 @@ export const GALLERY_CSS: string = `
     font-size: 15px;
     line-height: 1.6;
     opacity: 0.92;
+}
+/* some photos have a caption and some don't: keep one line free so the photo does not jump up and down between them */
+.ehpg-root.has-captions .ehpg-caption {
+    min-height: calc(1.6em + 16px);
 }
 .ehpg-thumbs {
     display: flex;

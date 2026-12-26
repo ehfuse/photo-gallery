@@ -6,7 +6,7 @@ A lightweight React photo gallery modal: a large image, prev / next buttons, a t
 - `<` `>` buttons, optional looping
 - Thumbnail strip that keeps the current photo centred
 - Keyboard: `←` `→` `Home` `End` `Esc`, focus stays inside the dialog
-- Swipe / drag to change photos (touch, pen, mouse)
+- Swipe / drag to change photos (touch, pen, mouse) — the next photo follows the finger and slides in
 - Pinch to zoom up to 4×, drag to move around the zoomed photo, double tap / double click to zoom in and back out (trackpad pinch works too)
 - Locks page scroll while open and returns focus when closed
 - Preloads the next and previous photos
